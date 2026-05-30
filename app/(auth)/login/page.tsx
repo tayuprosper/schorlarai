@@ -69,7 +69,7 @@ export default function LoginPage() {
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center">
               <BookOpen className="w-5 h-5 text-white" />
             </div>
-            <span className="text-xl font-bold text-white">ScholarAI</span>
+            <span className="text-xl font-bold text-white">Thesis</span>
           </Link>
           <h1 className="text-2xl font-bold text-white mt-6 mb-1">Welcome back</h1>
           <p className="text-zinc-400 text-sm">Sign in to continue your research</p>

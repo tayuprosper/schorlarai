@@ -1,17 +1,19 @@
 "use client";
-import { useState, useRef, useEffect } from "react";
+import { useState, useRef, useEffect, useMemo } from "react";
 import { useParams } from "next/navigation";
 import { useCompletion } from "@ai-sdk/react";
-import { getChapters, createChapter, updateChapterContent } from "@/app/actions/chapters";
+import { marked } from "marked";
+import { getProjectDocument, updateProjectDocument } from "@/app/actions/document";
 import {
-  Sparkles, FileText, Quote, Bold, Italic, List, Heading2,
+  Sparkles, FileText, Quote, Bold, Italic, List, Heading1, Heading2, Heading3,
   Download, ChevronDown, Wand2, RefreshCw, BookOpen, MessageSquare,
-  PenLine, Lightbulb, CheckSquare, AlignLeft, MoreHorizontal, Plus, Search,
+  PenLine, Lightbulb, AlignLeft, AlignCenter, AlignRight, AlignJustify, Hash,
+  Underline, Strikethrough, ListOrdered, Highlighter, Subscript, Superscript,
 } from "lucide-react";
 import { getSavedCitations, Citation } from "@/app/actions/citations";
 import CitationMention from "@/components/editor/CitationMention";
 import TiptapEditor, { TiptapEditorHandle } from "@/components/editor/TiptapEditor";
-import WritingGuide, { getChapterPlan } from "@/components/editor/WritingGuide";
+import WritingGuide from "@/components/editor/WritingGuide";
 
 const aiModes = [
   { id: "write", icon: Wand2, label: "Auto-Write", desc: "AI drafts the full section" },
@@ -22,188 +24,232 @@ const aiModes = [
   { id: "gap", icon: Lightbulb, label: "Research Gaps", desc: "Find unexplored angles" },
 ];
 
+// Extract headings from HTML for outline sidebar
+function extractHeadings(html: string): { level: number; text: string; id: string }[] {
+  if (typeof window === 'undefined') return [];
+  const div = document.createElement('div');
+  div.innerHTML = html;
+  const headings: { level: number; text: string; id: string }[] = [];
+  div.querySelectorAll('h1, h2, h3').forEach((el, i) => {
+    const level = parseInt(el.tagName[1]);
+    const text = el.textContent?.trim() || '';
+    if (text) headings.push({ level, text, id: `heading-${i}` });
+  });
+  return headings;
+}
+
 export default function ProjectEditorPage() {
   const params = useParams();
   const projectId = params.id as string;
 
   const [project, setProject] = useState<any>(null);
-  const [chapters, setChapters] = useState<any[]>([]);
-  const [activeChapterId, setActiveChapterId] = useState<string | null>(null);
-  
+  const [content, setContent] = useState("");
   const [aiMode, setAiMode] = useState("write");
   const [aiPrompt, setAiPrompt] = useState("");
-  const [content, setContent] = useState("");
   const [showAiPanel, setShowAiPanel] = useState(true);
   const [isInitializing, setIsInitializing] = useState(true);
-  
+
   // Mention state
   const [savedCitations, setSavedCitations] = useState<Citation[]>([]);
   const [showMentions, setShowMentions] = useState(false);
   const [mentionCoords, setMentionCoords] = useState({ top: 0, left: 0 });
   const selectionRangeRef = useRef<{ from: number, to: number } | null>(null);
+  const lastInsertPosRef = useRef<number | null>(null);
   const editorRef = useRef<TiptapEditorHandle>(null);
   const guideModeRef = useRef(false);
+  const guideSectionTitleRef = useRef<string>('');
 
-  // Writing Guide state
-  const [panelTab, setPanelTab] = useState<'guide' | 'manual'>('guide');
-  const [guideStep, setGuideStep] = useState(0);
-  const [guideCompletedSteps, setGuideCompletedSteps] = useState<number[]>([]);
-  const [guidePendingAccept, setGuidePendingAccept] = useState(false);
-  const [guideSteps, setGuideSteps] = useState<{ title: string; prompt: string }[]>([]);
+  // Writing Guide state — non-linear section picker
+  const [generatedSections, setGeneratedSections] = useState<Set<string>>(new Set());
+  const [loadingSection, setLoadingSection] = useState<string | null>(null);
 
-  // Fetch chapters and project on mount
+  // Formatting state
+  const [fontFamily, setFontFamily] = useState('Inter');
+  const [fontSize, setFontSize] = useState('16');
+  const [lineSpacing, setLineSpacing] = useState('1.8');
+
+  // Document outline from headings
+  const headings = useMemo(() => extractHeadings(content), [content]);
+
+  // Fetch project document on mount
   useEffect(() => {
     if (!projectId) return;
-    getChapters(projectId).then(({ chapters, project, error }) => {
-      if (chapters && project) {
+    getProjectDocument(projectId).then(({ project, error }) => {
+      if (project) {
         setProject(project);
-        setChapters(chapters);
-        if (chapters.length > 0) {
-          setActiveChapterId(chapters[0].id);
-          setContent(chapters[0].content || "");
-          // Init guide for the first chapter
-          setGuideSteps(getChapterPlan(chapters[0].title));
-        }
+        setContent(project.content || "");
       }
       setIsInitializing(false);
     });
-
-    // Fetch saved citations for this project
     getSavedCitations(projectId).then(({ citations }) => {
       if (citations) setSavedCitations(citations as any);
     });
   }, [projectId]);
 
-  // Switch chapters
-  const handleChapterSwitch = (chId: string) => {
-    const newCh = chapters.find(c => c.id === chId);
-    if (newCh) {
-      setActiveChapterId(chId);
-      setContent(newCh.content || "");
-      // Reset guide for new chapter
-      const plan = getChapterPlan(newCh.title);
-      setGuideSteps(plan);
-      setGuideStep(0);
-      setGuideCompletedSteps([]);
-      setGuidePendingAccept(false);
-    }
-  };
-
-  // Add new chapter
-  const handleAddChapter = async () => {
-    const title = prompt("Enter chapter title:");
-    if (!title) return;
-    const { chapter } = await createChapter(projectId, title);
-    if (chapter) {
-      setChapters([...chapters, chapter]);
-      handleChapterSwitch(chapter.id);
-    }
-  };
-
-  // Autosave
+  // Autosave to projects table
   useEffect(() => {
-    if (!activeChapterId || isInitializing) return;
-    
+    if (!projectId || isInitializing) return;
     const timeoutId = setTimeout(() => {
-      // Strip HTML tags for accurate word count
       const plainText = content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
       const wordCount = plainText ? plainText.split(' ').length : 0;
-      updateChapterContent(activeChapterId, content, wordCount);
-      
-      setChapters(prev => prev.map(ch => 
-        ch.id === activeChapterId 
-          ? { ...ch, content, word_count: wordCount } 
-          : ch
-      ));
+      updateProjectDocument(projectId, content, wordCount);
     }, 1000);
-
     return () => clearTimeout(timeoutId);
-  }, [content, activeChapterId, isInitializing]);
+  }, [content, projectId, isInitializing]);
 
   const { complete, completion, isLoading, setCompletion } = useCompletion({
     api: "/api/ai/generate",
     streamProtocol: "text",
-    onFinish: (prompt, result) => {
-      // Convert markdown/plain text output to clean HTML for Tiptap
-      const processBlock = (block: string): string => {
-        const trimmed = block.trim();
-        if (!trimmed) return '';
+    onFinish: (_prompt, result) => {
+      // ── 1. Convert markdown → HTML ────────────────────────────────────────
+      marked.setOptions({ gfm: true, breaks: false });
+      const fullHtml = result ? (marked.parse(result) as string).trim() : '';
 
-        // Convert markdown headings: ### → h3, ## → h2, # → h1
-        if (/^###\s+/.test(trimmed)) return `<h3>${trimmed.replace(/^###\s+/, '')}</h3>`;
-        if (/^##\s+/.test(trimmed)) return `<h2>${trimmed.replace(/^##\s+/, '')}</h2>`;
-        if (/^#\s+/.test(trimmed)) return `<h1>${trimmed.replace(/^#\s+/, '')}</h1>`;
+      // ── 2. Split generated HTML into body vs. any References section ──────
+      //    The AI writes "References" as plain text (no markdown), so marked
+      //    produces <p>References</p> — a paragraph, not a heading.
+      //    We split the blob here and handle references separately so they
+      //    always land at the bottom of the document.
+      let bodyHtml = fullHtml;
+      let newRefsHtml = '';
+      let generatedHasRefs = false;
 
-        // Plain "References" or "References:" line → heading
-        if (/^references:?$/i.test(trimmed)) return `<h3>References</h3>`;
+      if (typeof window !== 'undefined' && fullHtml) {
+        const div = document.createElement('div');
+        div.innerHTML = fullHtml;
+        const children = Array.from(div.children);
+        let refsIndex = -1;
 
-        // Clustered citations [1] ref [2] ref... → split into separate paragraphs
-        if (/\[\d+\].*\[\d+\]/.test(trimmed)) {
-          return trimmed.split(/\s*(?=\[\d+\])/)
-            .filter(s => s.trim())
-            .map(s => `<p>${s.trim()}</p>`)
-            .join('');
+        children.forEach((el, i) => {
+          const text = el.textContent?.trim() ?? '';
+          if (/^references:?$/i.test(text)) refsIndex = i;
+        });
+
+        if (refsIndex !== -1) {
+          generatedHasRefs = true;
+          // Body = everything before the "References" label
+          bodyHtml = children.slice(0, refsIndex).map(el => el.outerHTML).join('');
+          // New refs = everything after the "References" label
+          newRefsHtml = children.slice(refsIndex + 1).map(el => el.outerHTML).join('');
         }
-
-        // Lines with single newlines (e.g. inside a block): keep [n] on same line as text
-        if (trimmed.includes('\n')) {
-          const merged = trimmed.replace(/(\[\d+\])\s*\n\s*/g, '$1 ');
-          return merged.split('\n').filter(l => l.trim()).map(l => `<p>${l.trim()}</p>`).join('');
-        }
-
-        return `<p>${trimmed}</p>`;
-      };
-
-      const htmlResult = result
-        .split('\n\n')
-        .map(processBlock)
-        .filter(Boolean)
-        .join('');
+      }
 
       const editor = editorRef.current?.getEditor();
       const range = selectionRangeRef.current;
 
       if (editor) {
         if (aiMode === "improve" || aiMode === "expand" || aiMode === "tone") {
+          // For edit modes, use the full result without splitting
           if (range) {
-            editor.chain().focus().deleteRange(range).insertContent(htmlResult).run();
+            editor.chain().focus().deleteRange(range).insertContent(fullHtml).run();
           } else if (aiMode === "tone") {
-            // full doc replacement only when no selection
-            editor.commands.setContent(htmlResult);
+            editor.commands.setContent(fullHtml);
           }
         } else if (aiMode === "write") {
-          // Insert before References section if it exists, otherwise append
-          let insertPos: number = editor.state.doc.content.size;
-          editor.state.doc.descendants((node, pos) => {
-            if (node.type.name === 'heading' && node.textContent.trim() === 'References') {
-              insertPos = pos;
-              return false;
-            }
-          });
-          // Prepend section heading if guide generated this
           const sectionTitle = guideSectionTitleRef.current;
-          const finalHTML = sectionTitle
-            ? `<h3>${sectionTitle}</h3>${htmlResult}`
-            : htmlResult;
+          // Save title before clearing it so we can mark it generated below
+          const completedTitle = sectionTitle;
           guideSectionTitleRef.current = '';
-          editor.chain().focus().insertContentAt(insertPos, finalHTML).run();
+
+          // Check if AI already starts with the section title as a heading
+          // (it usually does because of the "use markdown headings" rule)
+          // to avoid a duplicate heading.
+          let aiStartsWithTitle = false;
+          if (sectionTitle && bodyHtml && typeof window !== 'undefined') {
+            const probe = document.createElement('div');
+            probe.innerHTML = bodyHtml;
+            const firstEl = probe.children[0];
+            if (firstEl && /^h[1-6]$/i.test(firstEl.tagName)) {
+              const txt = firstEl.textContent?.trim() ?? '';
+              if (txt.toLowerCase() === sectionTitle.toLowerCase()) {
+                aiStartsWithTitle = true;
+              }
+            }
+          }
+
+          const finalBodyHTML = sectionTitle && !aiStartsWithTitle
+            ? `<h3>${sectionTitle}</h3>${bodyHtml}`
+            : bodyHtml;
+
+          if (range) {
+            // Replacing an existing section — delete the old range and insert new body
+            editor.chain().focus().deleteRange(range).insertContent(finalBodyHTML).run();
+          } else {
+            // ── Reliable insert-before-References using HTML string manipulation ──────
+            // ProseMirror offset arithmetic is fragile (off-by-one, paragraph vs heading
+            // node types, async state). String manipulation is deterministic.
+            const currentHtml = editor.getHTML();
+
+            // Match the References block — it may be <p>, <h2>, or <h3>
+            const refsMatch = currentHtml.match(/<(p|h[1-6])[^>]*>\s*References\s*<\/(p|h[1-6])>/i);
+
+            let newDocHtml: string;
+            if (refsMatch && refsMatch.index !== undefined) {
+              // Insert finalBodyHTML immediately BEFORE the References node
+              newDocHtml =
+                currentHtml.slice(0, refsMatch.index) +
+                finalBodyHTML +
+                currentHtml.slice(refsMatch.index);
+            } else {
+              // No References section yet — append to end
+              newDocHtml = currentHtml + finalBodyHTML;
+            }
+
+            editor.commands.setContent(newDocHtml, { emitUpdate: false });
+          }
+
+          // Merge new references into the References section.
+          // The AI writes "References" as plain text → <p>References</p> in Tiptap.
+          // Check for BOTH heading and paragraph nodes with that text.
+          if (generatedHasRefs) {
+            let hasRefsLabel = false;
+            editor.state.doc.forEach((node) => {
+              if (
+                (node.type.name === 'heading' || node.type.name === 'paragraph') &&
+                /^references:?$/i.test(node.textContent.trim())
+              ) {
+                hasRefsLabel = true;
+              }
+            });
+
+            // Build what to append: create the label on first use, then the items
+            const refsPrefix = hasRefsLabel ? '' : '<p>References</p>';
+            const toAppend = refsPrefix + newRefsHtml;
+            if (toAppend) {
+              const newDocSize = editor.state.doc.content.size;
+              editor.chain().insertContentAt(newDocSize, toAppend).run();
+            }
+          }
+
+          if (completedTitle) {
+            setGeneratedSections(prev => new Set(prev).add(completedTitle));
+          }
         }
-        // Always sync content state from the editor's actual HTML after any AI action
+
+        lastInsertPosRef.current = null;
         setTimeout(() => {
           setContent(editor.getHTML());
           if (guideModeRef.current) {
-            setGuidePendingAccept(true);
+            setLoadingSection(null);
             guideModeRef.current = false;
           }
         }, 50);
       } else {
-        setContent(prev => prev + htmlResult);
+        setContent(prev => prev + fullHtml);
       }
 
       selectionRangeRef.current = null;
       setCompletion("");
     }
   });
+
+  const getContextAroundCursor = (editor: any) => {
+    const { state } = editor;
+    const { selection } = state;
+    const before = state.doc.textBetween(Math.max(0, selection.from - 2000), selection.from, "\n");
+    const after = state.doc.textBetween(selection.to, Math.min(state.doc.content.size, selection.to + 2000), "\n");
+    return { before, after };
+  };
 
   const handleGenerate = () => {
     const editor = editorRef.current?.getEditor();
@@ -214,109 +260,128 @@ export default function ProjectEditorPage() {
 
     if ((aiMode === "improve" || aiMode === "expand" || aiMode === "tone") && (!selectedText || selectedText.trim().length < 2)) {
       if (aiMode === "tone") {
-        if (!confirm("No text selected. Do you want to apply this tone change to the whole document?")) return;
+        if (!confirm("No text selected. Apply tone change to the whole document?")) return;
         selectionRangeRef.current = null;
       } else {
-        alert("Please highlight some text first to use this feature.");
+        alert("Please highlight some text first.");
         return;
       }
     } else if (from !== to) {
-      // Lock in range immediately (before async generation starts)
       selectionRangeRef.current = { from, to };
     } else {
       selectionRangeRef.current = null;
     }
 
-    const activeChapter = chapters.find(c => c.id === activeChapterId);
+    const { before, after } = getContextAroundCursor(editor);
     complete(aiPrompt, {
       body: {
         context: {
           topic: project?.topic,
           style: project?.style,
-          chapterTitle: activeChapter?.title,
+          sectionTitle: '',
+          chapterName: '',
         },
         mode: aiMode,
         content: selectedText || content,
+        beforeContext: before,
+        afterContext: after,
       }
     });
   };
 
-  const handleTextUpdate = (newContent: string) => {
-    setContent(newContent);
-  };
+  const handleTextUpdate = (newContent: string) => setContent(newContent);
 
-  const guideSectionTitleRef = useRef<string>('');
-
-  // Writing Guide handlers
-  const handleGuideGenerate = (guidePrompt: string, sectionTitle?: string) => {
-    const activeChapter = chapters.find(c => c.id === activeChapterId);
+  // Writing Guide handler — non-linear, no confirm gate
+  const handleGuideGenerate = (guidePrompt: string, sectionTitle: string, chapterName: string, customInstructions?: string) => {
+    const editor = editorRef.current?.getEditor();
+    if (!editor) return;
     guideModeRef.current = true;
     guideSectionTitleRef.current = sectionTitle || '';
-    complete(guidePrompt, {
+    setLoadingSection(sectionTitle);
+
+    // Smart Replacement: Check if this section heading already exists in the document
+    let foundStart = -1;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'heading' && node.textContent.trim() === sectionTitle) {
+        foundStart = pos;
+      }
+    });
+
+    if (foundStart !== -1) {
+      // Section exists — replace it: find its extent up to the next heading
+      let nextHeadingPos = editor.state.doc.content.size;
+      let stop = false;
+      editor.state.doc.nodesBetween(foundStart + 1, editor.state.doc.content.size, (node, pos) => {
+        if (stop) return false;
+        if (pos > foundStart && node.type.name === 'heading') {
+          nextHeadingPos = pos;
+          stop = true;
+          return false;
+        }
+      });
+      selectionRangeRef.current = { from: foundStart, to: nextHeadingPos };
+      lastInsertPosRef.current = null;
+    } else {
+      // New section — find the correct append position:
+      // Insert BEFORE the "References" block if one exists, otherwise at end of doc.
+      //
+      // IMPORTANT: The AI writes "References" as plain text (per the system prompt:
+      // "no markdown, not bolded"), so marked converts it to <p>References</p> —
+      // a 'paragraph' node, NOT a 'heading'. We must check both types.
+      selectionRangeRef.current = null;
+      let appendPos = editor.state.doc.content.size;
+      editor.state.doc.forEach((node, offset) => {
+        if (
+          (node.type.name === 'heading' || node.type.name === 'paragraph') &&
+          /^references:?$/i.test(node.textContent.trim())
+        ) {
+          appendPos = offset; // position BEFORE the References node
+        }
+      });
+      lastInsertPosRef.current = appendPos;
+    }
+
+    const { before, after } = getContextAroundCursor(editor);
+    const finalPrompt = customInstructions 
+      ? `${guidePrompt}\n\nAdditional User Instructions:\n${customInstructions}`
+      : guidePrompt;
+
+    complete(finalPrompt, {
       body: {
         context: {
           topic: project?.topic,
           style: project?.style,
-          chapterTitle: activeChapter?.title,
+          sectionTitle,
+          chapterName,
         },
         mode: 'write',
         content: content,
+        beforeContext: before,
+        afterContext: after,
       }
     });
   };
 
-  const handleGuideAccept = () => {
-    setGuideCompletedSteps(prev => [...prev, guideStep]);
-    setGuideStep(prev => prev + 1);
-    setGuidePendingAccept(false);
-  };
-
-  const handleGuideSkip = () => {
-    setGuideCompletedSteps(prev => [...prev, guideStep]);
-    setGuideStep(prev => prev + 1);
-    setGuidePendingAccept(false);
-  };
-
-  const handleGuideWriteOwn = () => {
-    setGuideCompletedSteps(prev => [...prev, guideStep]);
-    setGuideStep(prev => prev + 1);
-    setGuidePendingAccept(false);
-  };
-
-  const handleGoToNextChapter = () => {
-    const currentIdx = chapters.findIndex(c => c.id === activeChapterId);
-    if (currentIdx < chapters.length - 1) {
-      handleChapterSwitch(chapters[currentIdx + 1].id);
-    }
-  };
-
   const handleMentionTrigger = (coords: { top: number; left: number }) => {
-    setMentionCoords({
-      top: coords.top + 25,
-      left: coords.left
-    });
+    setMentionCoords({ top: coords.top + 25, left: coords.left });
     setShowMentions(true);
   };
 
   const insertCitation = (citation: Citation) => {
     const editor = editorRef.current?.getEditor();
     if (!editor) return;
-
     const style = project?.style || "APA 7th";
     const author = citation.authors[0]?.split(',')[0] || "Unknown";
     const year = citation.year;
-    
     let citationText = "";
     let referenceHTML = "";
 
     if (style === "IEEE") {
-      // Count only citations that appear BEFORE the cursor insertion point
       const textBeforeCursor = editor.state.doc.textBetween(0, editor.state.selection.$from.pos - 1, ' ');
       const matchesBefore = textBeforeCursor.match(/\[\d+\]/g);
       const numbersBefore = matchesBefore ? matchesBefore.map(m => parseInt(m.replace(/[\[\]]/g, ''))) : [];
       const nextNum = numbersBefore.length > 0 ? Math.max(...numbersBefore) + 1 : 1;
       citationText = `[${nextNum}]`;
-
       const authors = citation.authors.join(", ");
       referenceHTML = `<p>[${nextNum}] ${authors}, "${citation.title}," <i>${citation.journal}</i>, ${year}.</p>`;
     } else if (style === "MLA 9th") {
@@ -324,23 +389,16 @@ export default function ProjectEditorPage() {
     } else {
       citationText = `(${author}${citation.authors.length > 1 ? ' et al.' : ''}, ${year})`;
     }
-    
-    // Use Tiptap commands to replace the '@' and insert the citation
-    editor.chain()
-      .focus()
-      .deleteRange({ from: editor.state.selection.$from.pos - 1, to: editor.state.selection.$from.pos })
-      .insertContent(citationText)
-      .run();
 
-    // Handle References section
+    editor.chain().focus()
+      .deleteRange({ from: editor.state.selection.$from.pos - 1, to: editor.state.selection.$from.pos })
+      .insertContent(citationText).run();
+
     if (style === "IEEE" && referenceHTML) {
       const currentHTML = editor.getHTML();
-      
-      // Improved check for References section (case-insensitive and handles multiple header types)
-      const refHeaderMatch = currentHTML.match(/<(h[1-6]|p)>References<\/(h[1-6]|p)>/i) || currentHTML.match(/<strong>References<\/strong>/i);
+      const refHeaderMatch = currentHTML.match(/<(h[1-6]|p)>References<\/(h[1-6]|p)>/i);
       const refHeaderText = refHeaderMatch ? refHeaderMatch[0] : "<h3>References</h3>";
 
-      // Check if reference already exists to reuse number
       if (currentHTML.includes(citation.title)) {
         const tempDiv = document.createElement('div');
         tempDiv.innerHTML = currentHTML;
@@ -348,37 +406,42 @@ export default function ProjectEditorPage() {
         if (existingRef) {
           const match = existingRef.textContent?.match(/^\[(\d+)\]/);
           if (match) {
-            // Re-insert with original number
             editor.chain().focus().deleteRange({ from: editor.state.selection.$from.pos - citationText.length, to: editor.state.selection.$from.pos }).insertContent(`[${match[1]}]`).run();
-            referenceHTML = ""; // Don't add to footer again
+            referenceHTML = "";
           }
         }
       }
 
       if (referenceHTML) {
         if (!refHeaderMatch) {
-          // Append new section if not found
-          editor.chain()
-            .focus()
-            .insertContentAt(editor.state.doc.content.size, `<br/>${refHeaderText}${referenceHTML}`)
-            .run();
+          editor.chain().focus().insertContentAt(editor.state.doc.content.size, `<br/>${refHeaderText}${referenceHTML}`).run();
         } else {
-          // Section found, just append the new reference to the document end
-          // (IEEE usually appends to the end of the ref list)
-          editor.chain()
-            .focus()
-            .insertContentAt(editor.state.doc.content.size, referenceHTML)
-            .run();
+          editor.chain().focus().insertContentAt(editor.state.doc.content.size, referenceHTML).run();
         }
       }
     }
-    
     setShowMentions(false);
   };
 
-  const activeChapter = chapters.find(c => c.id === activeChapterId);
-  const displayContent = content + (isLoading ? (content && !content.endsWith("\n\n") ? "\n\n" : "") + completion : "");
-  const totalWords = chapters.reduce((acc, ch) => acc + (ch.word_count || 0), 0);
+  // Scroll to heading in editor
+  const scrollToHeading = (headingText: string) => {
+    const editor = editorRef.current?.getEditor();
+    if (!editor) return;
+    editor.state.doc.descendants((node, pos) => {
+      if (node.type.name === 'heading' && node.textContent.trim() === headingText) {
+        editor.chain().focus().setTextSelection(pos + 1).run();
+        const domNode = editor.view.domAtPos(pos + 1);
+        if (domNode?.node) {
+          const el = domNode.node instanceof HTMLElement ? domNode.node : (domNode.node as any).parentElement;
+          el?.scrollIntoView({ behavior: 'smooth', block: 'center' });
+        }
+        return false;
+      }
+    });
+  };
+
+  const plainText = content.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
+  const totalWords = plainText ? plainText.split(' ').length : 0;
 
   if (isInitializing) {
     return <div className="flex h-full items-center justify-center text-zinc-500">Loading editor...</div>;
@@ -386,98 +449,96 @@ export default function ProjectEditorPage() {
 
   return (
     <div className="flex h-full">
-      {/* Chapter list sidebar */}
+      {/* Document Outline Sidebar */}
       <div className="hidden lg:flex flex-col w-52 border-r border-white/5 bg-surface-900/50 shrink-0">
         <div className="p-4 border-b border-white/5">
-          <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1">Chapters</div>
+          <div className="text-xs font-semibold text-zinc-400 uppercase tracking-wider mb-1">Document Outline</div>
           <div className="text-[10px] text-zinc-600 line-clamp-2">{project?.topic || "Untitled Project"}</div>
         </div>
         <div className="flex-1 overflow-y-auto p-2 space-y-0.5">
-          {chapters.map((ch) => (
-            <button
-              key={ch.id}
-              onClick={() => handleChapterSwitch(ch.id)}
-              className={`w-full text-left px-3 py-2.5 rounded-lg transition-all group ${
-                activeChapterId === ch.id
-                  ? "bg-brand-600/20 border border-brand-500/20"
-                  : "hover:bg-white/5"
-              }`}
-            >
-              <div className={`text-xs font-medium ${activeChapterId === ch.id ? "text-brand-300" : "text-zinc-400"}`}>
-                {ch.title}
-              </div>
-              <div className="text-[10px] text-zinc-600 mt-0.5">
-                {ch.word_count > 0 ? `${ch.word_count.toLocaleString()} words` : "Not started"}
-              </div>
-            </button>
-          ))}
-          <button onClick={handleAddChapter} className="w-full text-left px-3 py-2.5 rounded-lg hover:bg-white/5 transition-all flex items-center gap-2 text-zinc-600 hover:text-zinc-400">
-            <Plus className="w-3 h-3" />
-            <span className="text-xs">Add chapter</span>
-          </button>
+          {headings.length === 0 ? (
+            <p className="text-[10px] text-zinc-600 px-3 py-2">Start writing to see your outline here...</p>
+          ) : (
+            headings.map((h, i) => (
+              <button
+                key={i}
+                onClick={() => scrollToHeading(h.text)}
+                className="w-full text-left px-3 py-2 rounded-lg hover:bg-white/5 transition-all group"
+                style={{ paddingLeft: `${(h.level - 1) * 12 + 12}px` }}
+              >
+                <div className="flex items-center gap-1.5">
+                  <Hash className="w-3 h-3 text-zinc-600 shrink-0" />
+                  <span className={`text-xs ${h.level === 1 ? 'font-semibold text-zinc-300' : h.level === 2 ? 'font-medium text-zinc-400' : 'text-zinc-500'} line-clamp-1`}>
+                    {h.text}
+                  </span>
+                </div>
+              </button>
+            ))
+          )}
         </div>
       </div>
 
       {/* Main editor area */}
       <div className="flex-1 flex flex-col overflow-hidden">
         {/* Toolbar */}
-        <div className="h-14 border-b border-white/5 flex items-center gap-1 px-4 bg-surface-900/30 shrink-0 flex-wrap">
-          <div className="flex items-center gap-1 border-r border-white/8 pr-3 mr-2">
-            <button 
-              onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleBold().run()}
-              title="Bold" 
-              className={`p-1.5 rounded-md transition-all ${editorRef.current?.getEditor()?.isActive('bold') ? 'bg-brand-600 text-white' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5'}`}
-            >
-              <Bold className="w-3.5 h-3.5" />
-            </button>
-            <button 
-              onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleItalic().run()}
-              title="Italic" 
-              className={`p-1.5 rounded-md transition-all ${editorRef.current?.getEditor()?.isActive('italic') ? 'bg-brand-600 text-white' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5'}`}
-            >
-              <Italic className="w-3.5 h-3.5" />
-            </button>
-            <button 
-              onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 2 }).run()}
-              title="Heading" 
-              className={`p-1.5 rounded-md transition-all ${editorRef.current?.getEditor()?.isActive('heading', { level: 2 }) ? 'bg-brand-600 text-white' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5'}`}
-            >
-              <Heading2 className="w-3.5 h-3.5" />
-            </button>
-            <button 
-              onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run()}
-              title="List" 
-              className={`p-1.5 rounded-md transition-all ${editorRef.current?.getEditor()?.isActive('bulletList') ? 'bg-brand-600 text-white' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5'}`}
-            >
-              <List className="w-3.5 h-3.5" />
-            </button>
-            <button 
-              onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run()}
-              title="Quote" 
-              className={`p-1.5 rounded-md transition-all ${editorRef.current?.getEditor()?.isActive('blockquote') ? 'bg-brand-600 text-white' : 'text-zinc-500 hover:text-zinc-200 hover:bg-white/5'}`}
-            >
-              <Quote className="w-3.5 h-3.5" />
-            </button>
+        <div className="border-b border-white/5 flex items-center gap-0.5 px-3 py-1.5 bg-surface-900/30 shrink-0 flex-wrap">
+          {/* Text formatting */}
+          <div className="flex items-center gap-0.5 border-r border-white/8 pr-2 mr-1">
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleBold().run()} title="Bold" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Bold className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleItalic().run()} title="Italic" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Italic className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleUnderline().run()} title="Underline" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Underline className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleStrike().run()} title="Strikethrough" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Strikethrough className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleHighlight().run()} title="Highlight" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Highlighter className="w-3.5 h-3.5" /></button>
           </div>
-
-          <div className="flex items-center gap-1 border-r border-white/8 pr-3 mr-2">
-            <button className="flex items-center gap-1.5 px-2.5 py-1.5 rounded-md text-xs text-zinc-400 hover:text-zinc-200 hover:bg-white/5 transition-all">
-              <FileText className="w-3.5 h-3.5" /> {project?.style || "APA 7th"}
-              <ChevronDown className="w-3 h-3" />
-            </button>
+          {/* Headings & structure */}
+          <div className="flex items-center gap-0.5 border-r border-white/8 pr-2 mr-1">
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 1 }).run()} title="Heading 1" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Heading1 className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 2 }).run()} title="Heading 2" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Heading2 className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleHeading({ level: 3 }).run()} title="Heading 3" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Heading3 className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleBulletList().run()} title="Bullet List" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><List className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleOrderedList().run()} title="Numbered List" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><ListOrdered className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleBlockquote().run()} title="Quote" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Quote className="w-3.5 h-3.5" /></button>
           </div>
-
+          {/* Alignment */}
+          <div className="flex items-center gap-0.5 border-r border-white/8 pr-2 mr-1">
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().setTextAlign('left').run()} title="Align Left" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><AlignLeft className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().setTextAlign('center').run()} title="Align Center" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><AlignCenter className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().setTextAlign('right').run()} title="Align Right" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><AlignRight className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().setTextAlign('justify').run()} title="Justify" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><AlignJustify className="w-3.5 h-3.5" /></button>
+          </div>
+          {/* Sub/superscript */}
+          <div className="flex items-center gap-0.5 border-r border-white/8 pr-2 mr-1">
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleSubscript().run()} title="Subscript" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Subscript className="w-3.5 h-3.5" /></button>
+            <button onClick={() => editorRef.current?.getEditor()?.chain().focus().toggleSuperscript().run()} title="Superscript" className="p-1.5 rounded-md transition-all text-zinc-500 hover:text-zinc-200 hover:bg-white/5"><Superscript className="w-3.5 h-3.5" /></button>
+          </div>
+          {/* Font selection + size + line spacing dropdowns */}
+          <div className="flex items-center gap-1 border-r border-white/8 pr-2 mr-1">
+            <select value={fontFamily} onChange={(e) => { setFontFamily(e.target.value); editorRef.current?.getEditor()?.chain().focus().setFontFamily(e.target.value).run(); }} title="Font Family" className="bg-surface-900 border border-white/8 rounded-md text-[10px] text-zinc-400 px-1.5 py-1 outline-none cursor-pointer max-w-[100px]">
+              <option value="Inter">Inter</option>
+              <option value="Arial">Arial</option>
+              <option value="Times New Roman">Times New Roman</option>
+              <option value="Helvetica">Helvetica</option>
+              <option value="Georgia">Georgia</option>
+              <option value="Courier New">Courier New</option>
+            </select>
+            <select value={fontSize} onChange={(e) => { setFontSize(e.target.value); const el = document.querySelector('.tiptap') as HTMLElement; if (el) el.style.fontSize = e.target.value + 'px'; }} title="Font Size" className="bg-surface-900 border border-white/8 rounded-md text-[10px] text-zinc-400 px-1.5 py-1 outline-none cursor-pointer">
+              {['12','14','16','18','20','24'].map(s => <option key={s} value={s}>{s}px</option>)}
+            </select>
+            <select value={lineSpacing} onChange={(e) => { setLineSpacing(e.target.value); const el = document.querySelector('.tiptap') as HTMLElement; if (el) el.style.lineHeight = e.target.value; }} title="Line Spacing" className="bg-surface-900 border border-white/8 rounded-md text-[10px] text-zinc-400 px-1.5 py-1 outline-none cursor-pointer">
+              {[{v:'1.0',l:'1.0'},{v:'1.15',l:'1.15'},{v:'1.5',l:'1.5'},{v:'1.8',l:'1.8'},{v:'2.0',l:'2.0'}].map(s => <option key={s.v} value={s.v}>{s.l}</option>)}
+            </select>
+          </div>
+          {/* Style badge + actions */}
+          <div className="flex items-center gap-1 border-r border-white/8 pr-2 mr-1">
+            <span className="px-2 py-1 rounded-md text-[10px] text-zinc-500 bg-white/5"><FileText className="w-3 h-3 inline mr-1" />{project?.style || "APA 7th"}</span>
+          </div>
           <div className="ml-auto flex items-center gap-2">
-            <span className="text-xs text-zinc-600">{totalWords.toLocaleString()} words total</span>
-            <button
-              onClick={() => setShowAiPanel(!showAiPanel)}
-              className={`flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-medium transition-all ${showAiPanel ? "bg-brand-600 text-white" : "glass text-zinc-300 hover:text-white"}`}
-            >
-              <Sparkles className="w-3.5 h-3.5" />
-              AI Panel
+            <span className="text-[10px] text-zinc-600">{totalWords.toLocaleString()} words</span>
+            <button onClick={() => setShowAiPanel(!showAiPanel)} className={`flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] font-medium transition-all ${showAiPanel ? "bg-brand-600 text-white" : "glass text-zinc-300 hover:text-white"}`}>
+              <Sparkles className="w-3 h-3" /> AI
             </button>
-            <button className="flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs glass text-zinc-400 hover:text-white transition-all">
-              <Download className="w-3.5 h-3.5" /> Export
+            <button className="flex items-center gap-1.5 px-2.5 py-1 rounded-lg text-[10px] glass text-zinc-400 hover:text-white transition-all">
+              <Download className="w-3 h-3" /> Export
             </button>
           </div>
         </div>
@@ -486,33 +547,46 @@ export default function ProjectEditorPage() {
           {/* Editor */}
           <div className="flex-1 overflow-y-auto p-6 md:p-10">
             <div className="max-w-2xl mx-auto">
-              <h2 className="text-xl font-bold text-white mb-1">{activeChapter?.title || "Select a Chapter"}</h2>
+              <h2 className="text-xl font-bold text-white mb-1">{project?.title || "Untitled"}</h2>
               <div className="flex items-center gap-2 text-xs text-zinc-500 mb-8">
-                <BookOpen className="w-3.5 h-3.5" />
-                Topic: {project?.topic || "Loading..."}
+                <BookOpen className="w-3.5 h-3.5" /> Topic: {project?.topic || "Loading..."}
               </div>
 
               {isLoading && (
                 <div className="flex items-center gap-2 text-xs text-brand-400 mb-4 animate-pulse">
                   <div className="w-1.5 h-1.5 rounded-full bg-brand-400 animate-bounce" />
-                  AI is writing...
+                  <div className="w-1.5 h-1.5 rounded-full bg-brand-400 animate-bounce [animation-delay:150ms]" />
+                  <div className="w-1.5 h-1.5 rounded-full bg-brand-400 animate-bounce [animation-delay:300ms]" />
+                  <span className="ml-1">Generating content...</span>
                 </div>
               )}
 
               <TiptapEditor
                 ref={editorRef}
                 content={content}
-                chapterId={activeChapterId}
                 onChange={handleTextUpdate}
                 onMention={handleMentionTrigger}
+                onAIAction={(prompt, mode, range) => {
+                  const editor = editorRef.current?.getEditor();
+                  if (!editor) return;
+                  setAiMode(mode === 'custom' ? 'write' : mode);
+                  setAiPrompt(prompt);
+                  selectionRangeRef.current = range || null;
+                  const selectedText = range ? editor.state.doc.textBetween(range.from, range.to, ' ') : '';
+                  const { before, after } = getContextAroundCursor(editor);
+                  if (!range) lastInsertPosRef.current = editor.state.selection.to;
+                  complete(prompt || (mode === 'improve' ? 'Improve the text' : mode === 'expand' ? 'Expand the text' : 'Write academic content'), {
+                    body: {
+                      context: { topic: project?.topic, style: project?.style, sectionTitle: '', chapterName: '' },
+                      mode: mode === 'custom' ? 'write' : mode,
+                      content: selectedText || content,
+                      beforeContext: before,
+                      afterContext: after,
+                    }
+                  });
+                }}
                 readOnly={isLoading}
               />
-
-              {isLoading && completion && (
-                <div className="mt-4 p-4 glass rounded-xl border border-brand-500/20 text-zinc-400 font-serif leading-8 italic animate-in fade-in slide-in-from-bottom-2 duration-300">
-                  {completion}
-                </div>
-              )}
 
               {showMentions && (
                 <CitationMention
@@ -525,7 +599,7 @@ export default function ProjectEditorPage() {
             </div>
           </div>
 
-          {/* AI Panel — unified */}
+          {/* AI Panel */}
           {showAiPanel && (
             <div className="w-72 shrink-0 border-l border-white/5 bg-surface-900/50 flex flex-col overflow-hidden">
               <div className="p-4 border-b border-white/5">
@@ -534,77 +608,44 @@ export default function ProjectEditorPage() {
                   <span className="text-sm font-semibold text-white">AI Assistant</span>
                 </div>
               </div>
-
               <div className="flex-1 overflow-y-auto p-4 space-y-4">
-
-                {/* Writing Guide — compact step tracker */}
                 <WritingGuide
-                  chapterTitle={activeChapter?.title || ''}
-                  steps={guideSteps}
-                  currentStep={guideStep}
-                  completedSteps={guideCompletedSteps}
+                  generatedSections={generatedSections}
                   onGenerate={handleGuideGenerate}
-                  onAccept={handleGuideAccept}
-                  onSkip={handleGuideSkip}
-                  onWriteOwn={handleGuideWriteOwn}
-                  onGoToNextChapter={handleGoToNextChapter}
-                  isLastChapter={chapters.findIndex(c => c.id === activeChapterId) === chapters.length - 1}
-                  isPendingAccept={guidePendingAccept}
                   isLoading={isLoading}
+                  loadingSection={loadingSection}
                 />
 
                 <div className="border-t border-white/5 pt-4 space-y-3">
                   <div className="text-xs font-medium text-zinc-500 uppercase tracking-wider">Manual Tools</div>
-
-                  {/* Mode selector — compact for selection-based tools */}
                   <div className="grid grid-cols-3 gap-1">
                     {aiModes.filter(m => m.id !== 'write' && m.id !== 'assist').map((mode) => (
-                      <button
-                        key={mode.id}
-                        onClick={() => setAiMode(mode.id)}
-                        title={mode.desc}
+                      <button key={mode.id} onClick={() => setAiMode(mode.id)} title={mode.desc}
                         className={`flex flex-col items-center gap-0.5 px-1 py-1.5 rounded-lg text-[10px] transition-all ${
-                          aiMode === mode.id
-                            ? "bg-brand-600/30 text-brand-300 border border-brand-500/30"
-                            : "glass text-zinc-500 hover:text-zinc-300 hover:bg-white/5"
+                          aiMode === mode.id ? "bg-brand-600/30 text-brand-300 border border-brand-500/30" : "glass text-zinc-500 hover:text-zinc-300 hover:bg-white/5"
                         }`}
                       >
-                        <mode.icon className="w-3 h-3 shrink-0" />
-                        {mode.label}
+                        <mode.icon className="w-3 h-3 shrink-0" /> {mode.label}
                       </button>
                     ))}
                   </div>
 
                   {aiMode !== 'write' && aiMode !== 'assist' && (
                     <p className="text-[10px] text-zinc-600">
-                      {aiMode === 'improve' || aiMode === 'expand' ? '↑ Highlight text in the editor, then click Apply' : aiMode === 'tone' ? 'Highlight text to change, or leave empty for whole doc' : 'Highlight text then click Apply'}
+                      {aiMode === 'improve' || aiMode === 'expand' ? '↑ Highlight text, then click Apply' : aiMode === 'tone' ? 'Highlight text or leave empty for whole doc' : 'Highlight text then click Apply'}
                     </p>
                   )}
 
-                  {/* Shared prompt input */}
                   <div>
-                    <label className="block text-xs font-medium text-zinc-400 mb-1.5">
-                      {guideStep < guideSteps.length ? 'Custom instruction for this section' : 'What should this section cover?'}
-                    </label>
-                    <textarea
-                      value={aiPrompt}
-                      onChange={(e) => setAiPrompt(e.target.value)}
-                      rows={2}
-                      placeholder={
-                        aiMode === 'tone' ? 'e.g., more formal and concise...' :
-                        aiMode === 'improve' || aiMode === 'expand' ? 'Optional extra instructions...' :
-                        'e.g., Focus on recent 2024 studies...'
-                      }
+                    <label className="block text-xs font-medium text-zinc-400 mb-1.5">Custom instruction</label>
+                    <textarea value={aiPrompt} onChange={(e) => setAiPrompt(e.target.value)} rows={2}
+                      placeholder={aiMode === 'tone' ? 'e.g., more formal and concise...' : aiMode === 'improve' || aiMode === 'expand' ? 'Optional extra instructions...' : 'e.g., Focus on recent 2024 studies...'}
                       className="w-full bg-surface-900 border border-white/8 rounded-xl py-2 px-3 text-xs text-zinc-200 placeholder-zinc-600 focus:outline-none focus:border-brand-500 transition-all resize-none"
                     />
                   </div>
 
-                  {/* Apply button for selection-based modes */}
                   {aiMode !== 'write' && aiMode !== 'assist' && (
-                    <button
-                      id="ai-apply-btn"
-                      onClick={handleGenerate}
-                      disabled={isLoading || !activeChapterId}
+                    <button id="ai-apply-btn" onClick={handleGenerate} disabled={isLoading}
                       className="w-full flex items-center justify-center gap-2 bg-brand-600/80 hover:bg-brand-500 disabled:opacity-60 text-white text-xs font-semibold py-2.5 rounded-xl transition-all"
                     >
                       {isLoading ? (

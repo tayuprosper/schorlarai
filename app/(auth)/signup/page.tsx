@@ -5,7 +5,7 @@ import { useRouter } from "next/navigation";
 import { BookOpen, Mail, Lock, Eye, EyeOff, User, ArrowRight, CheckCircle } from "lucide-react";
 
 const plans = [
-  { id: "free", label: "Free", price: "$0/mo", desc: "1 project, limited AI" },
+  { id: "free", label: "Free", price: "$0/mo", desc: "1 project, limited smart requests" },
   { id: "pro", label: "Pro", price: "$19/mo", desc: "Unlimited + full features", popular: true },
   { id: "team", label: "Team", price: "$49/mo", desc: "Up to 10 members" },
 ];
@@ -76,7 +76,7 @@ export default function SignupPage() {
             <div className="w-10 h-10 rounded-xl bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center">
               <BookOpen className="w-5 h-5 text-white" />
             </div>
-            <span className="text-xl font-bold text-white">ScholarAI</span>
+            <span className="text-xl font-bold text-white">Thesis</span>
           </Link>
           <h1 className="text-2xl font-bold text-white mt-6 mb-1">Create your account</h1>
           <p className="text-zinc-400 text-sm">Start your research journey today</p>

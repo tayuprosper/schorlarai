@@ -15,13 +15,13 @@ const outfit = Outfit({
 });
 
 export const metadata: Metadata = {
-  title: "ScholarAI — AI Research Assistant",
+  title: "Thesis — Intelligent Research Workspace",
   description:
-    "Your intelligent research companion. Upload documents, draft chapters with AI, find citations, and analyze questionnaire data — all in one platform.",
-  keywords: ["research assistant", "AI writing", "citations", "academic", "data analysis"],
+    "Your advanced research companion. Upload documents, draft content with smart suggestions, find citations, and analyze questionnaire data — all in one platform.",
+  keywords: ["research assistant", "writing companion", "citations", "academic", "data analysis"],
   openGraph: {
-    title: "ScholarAI — AI Research Assistant",
-    description: "Your intelligent research companion for students and academics.",
+    title: "Thesis — Intelligent Research Workspace",
+    description: "Your advanced research companion for students and academics.",
     type: "website",
   },
 };

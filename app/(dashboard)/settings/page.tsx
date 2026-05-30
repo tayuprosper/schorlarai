@@ -12,7 +12,7 @@ const plans = [
     name: "Free",
     price: "$0",
     period: "forever",
-    features: ["1 project", "10 AI requests/month", "Basic citations"],
+    features: ["1 project", "10 smart requests/month", "Basic citations"],
     current: true,
   },
   {
@@ -20,7 +20,7 @@ const plans = [
     name: "Pro",
     price: "$19",
     period: "/month",
-    features: ["Unlimited projects", "Unlimited AI", "Full citation engine", "Data analysis", "Abstract generator"],
+    features: ["Unlimited projects", "Unlimited smart requests", "Full citation engine", "Data analysis", "Abstract generator"],
     current: false,
     popular: true,
   },
@@ -211,7 +211,7 @@ export default function SettingsPage() {
                 </div>
                 <div className="bg-surface-900 rounded-xl p-4">
                   <div className="flex justify-between text-xs text-zinc-500 mb-2">
-                    <span>AI requests used this month</span>
+                    <span>Smart requests used this month</span>
                     <span>3 / 10</span>
                   </div>
                   <div className="h-2 bg-surface-800 rounded-full overflow-hidden">
@@ -280,11 +280,11 @@ export default function SettingsPage() {
               <h2 className="text-base font-semibold text-white mb-5">Notification Preferences</h2>
               <div className="space-y-4">
                 {[
-                  { label: "AI generation complete", desc: "Get notified when AI finishes writing a section", on: true },
+                  { label: "Generation complete", desc: "Get notified when the system finishes writing a section", on: true },
                   { label: "Weekly research summary", desc: "A summary of your progress every Monday", on: true },
-                  { label: "Citation suggestions", desc: "AI-powered citation recommendations for your topic", on: false },
+                  { label: "Citation suggestions", desc: "Smart citation recommendations for your topic", on: false },
                   { label: "Subscription reminders", desc: "Billing and plan renewal notifications", on: true },
-                  { label: "Product updates", desc: "New features and improvements to ScholarAI", on: false },
+                  { label: "Product updates", desc: "New features and improvements to Thesis", on: false },
                 ].map((item) => (
                   <div key={item.label} className="flex items-center justify-between py-3 border-b border-white/5 last:border-0">
                     <div>

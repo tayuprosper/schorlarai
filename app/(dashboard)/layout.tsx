@@ -63,7 +63,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
             <div className="w-7 h-7 rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center">
               <BookOpen className="w-3.5 h-3.5 text-white" />
             </div>
-            <span className="text-sm font-bold text-white">ScholarAI</span>
+            <span className="text-sm font-bold text-white">Thesis</span>
           </Link>
         </div>
 
@@ -96,7 +96,7 @@ export default function DashboardLayout({ children }: { children: React.ReactNod
               <Crown className="w-3.5 h-3.5 text-amber-400" />
               <span className="text-xs font-semibold text-amber-300">Free Plan</span>
             </div>
-            <p className="text-[11px] text-zinc-500 mb-2">1/1 projects used · 3/10 AI requests</p>
+            <p className="text-[11px] text-zinc-500 mb-2">1/1 projects used · 3/10 smart requests</p>
             <Link
               href="/settings"
               className="block text-center text-xs font-medium bg-brand-600 hover:bg-brand-500 text-white py-1.5 rounded-lg transition-colors"

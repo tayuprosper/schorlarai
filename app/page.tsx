@@ -19,14 +19,14 @@ const features = [
     icon: FileText,
     title: "Smart Document Analysis",
     description:
-      "Upload any PDF or DOCX and our AI instantly extracts your research topic, key themes, and structure — ready to work with.",
+      "Upload any PDF or DOCX and our system instantly extracts your research topic, key themes, and structure — ready to work with.",
     color: "from-blue-500 to-indigo-500",
   },
   {
     icon: Brain,
-    title: "AI Writing Assistant",
+    title: "Intelligent Writing Companion",
     description:
-      "Draft entire chapters, polish your prose, or get inline suggestions. The AI always writes in context with your research topic.",
+      "Draft entire chapters, polish your prose, or get inline suggestions. The system always writes in context with your research topic.",
     color: "from-violet-500 to-purple-500",
   },
   {
@@ -47,7 +47,7 @@ const features = [
     icon: Sparkles,
     title: "Research Gap Identifier",
     description:
-      "AI reads your document and surfaces unexplored research angles — helping you strengthen and differentiate your work.",
+      "Advanced analysis reads your document and surfaces unexplored research angles — helping you strengthen and differentiate your work.",
     color: "from-emerald-500 to-teal-500",
   },
   {
@@ -67,7 +67,7 @@ const plans = [
     description: "Perfect for getting started",
     features: [
       "1 research project",
-      "10 AI writing requests/month",
+      "10 smart writing requests/month",
       "Basic citation search",
       "PDF export",
     ],
@@ -82,7 +82,7 @@ const plans = [
     description: "For serious researchers",
     features: [
       "Unlimited projects",
-      "Unlimited AI writing",
+      "Unlimited smart writing",
       "Full citation engine (APA, MLA, IEEE, Chicago)",
       "Questionnaire data analysis",
       "Research gap identifier",
@@ -119,7 +119,7 @@ const testimonials = [
     name: "Dr. Amara Osei",
     role: "PhD Candidate, University of Ghana",
     quote:
-      "ScholarAI cut my literature review time in half. The citation engine alone is worth every penny — it formats everything perfectly.",
+      "Thesis cut my literature review time in half. The citation engine alone is worth every penny — it formats everything perfectly.",
     stars: 5,
   },
   {
@@ -133,7 +133,7 @@ const testimonials = [
     name: "James Kariuki",
     role: "Research Associate, Nairobi University",
     quote:
-      "The AI writing assistant understands my research context. It doesn't just write generic text — it's actually relevant to my topic.",
+      "The intelligent writing companion understands my research context. It doesn't just write generic text — it's actually relevant to my topic.",
     stars: 5,
   },
 ];
@@ -148,7 +148,7 @@ export default function LandingPage() {
             <div className="w-8 h-8 rounded-lg bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center">
               <BookOpen className="w-4 h-4 text-white" />
             </div>
-            <span className="text-lg font-bold text-white">ScholarAI</span>
+            <span className="text-lg font-bold text-white">Thesis</span>
           </Link>
 
           <div className="hidden md:flex items-center gap-8 text-sm text-zinc-400">
@@ -183,7 +183,7 @@ export default function LandingPage() {
         <div className="relative max-w-5xl mx-auto text-center">
           <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full glass text-xs text-brand-300 font-medium mb-8 border border-brand-500/20">
             <Sparkles className="w-3 h-3" />
-            AI-powered research assistant for students & academics
+            Intelligent research assistant for students & academics
           </div>
 
           <h1 className="text-5xl md:text-7xl font-bold text-white leading-tight mb-6">
@@ -194,7 +194,7 @@ export default function LandingPage() {
           </h1>
 
           <p className="text-lg md:text-xl text-zinc-400 max-w-2xl mx-auto mb-10 leading-relaxed">
-            Upload your document or start from scratch. ScholarAI analyzes your research topic and
+            Upload your document or start from scratch. Thesis analyzes your research topic and
             becomes your intelligent co-author — drafting chapters, finding citations, and analyzing
             your data.
           </p>
@@ -232,14 +232,14 @@ export default function LandingPage() {
                   <div className="w-3 h-3 rounded-full bg-green-500/70" />
                 </div>
                 <div className="flex-1 mx-4 bg-surface-800 rounded-md h-6 flex items-center px-3">
-                  <span className="text-xs text-zinc-600">scholarai.app/project/my-thesis</span>
+                  <span className="text-xs text-zinc-600">thesis.app/project/my-thesis</span>
                 </div>
               </div>
               {/* Dashboard preview */}
               <div className="flex h-72 md:h-96">
                 {/* Sidebar */}
                 <div className="hidden md:flex flex-col w-56 border-r border-white/5 p-4 gap-1">
-                  {["📁 My Projects", "✍️ AI Editor", "🔍 Citations", "📊 Data Analysis", "⚙️ Settings"].map(
+                  {["📁 My Projects", "✍️ Smart Editor", "🔍 Citations", "📊 Data Analysis", "⚙️ Settings"].map(
                     (item, i) => (
                       <div
                         key={i}
@@ -260,7 +260,7 @@ export default function LandingPage() {
                     <div className="text-xs text-zinc-500">Chapter 2: Literature Review</div>
                     <div className="ml-auto flex items-center gap-1.5 text-xs text-brand-400">
                       <div className="w-1.5 h-1.5 rounded-full bg-brand-400 animate-pulse" />
-                      AI Writing...
+                      Smart Suggestions...
                     </div>
                   </div>
                   {[100, 90, 95, 80, 100, 70, 85].map((w, i) => (
@@ -434,14 +434,14 @@ export default function LandingPage() {
             <div className="w-6 h-6 rounded-md bg-gradient-to-br from-brand-500 to-accent-500 flex items-center justify-center">
               <BookOpen className="w-3 h-3 text-white" />
             </div>
-            <span className="text-sm font-semibold text-white">ScholarAI</span>
+            <span className="text-sm font-semibold text-white">Thesis</span>
           </div>
           <div className="flex gap-6 text-xs text-zinc-500">
             <a href="#" className="hover:text-zinc-300 transition-colors">Privacy</a>
             <a href="#" className="hover:text-zinc-300 transition-colors">Terms</a>
             <a href="#" className="hover:text-zinc-300 transition-colors">Support</a>
           </div>
-          <p className="text-xs text-zinc-600">© 2025 ScholarAI. All rights reserved.</p>
+          <p className="text-xs text-zinc-600">© 2025 Thesis. All rights reserved.</p>
         </div>
       </footer>
     </div>
